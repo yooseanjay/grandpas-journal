@@ -1,0 +1,897 @@
+<!DOCTYPE html>
+<html lang="ko">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+		<meta name="mobile-web-app-capable" content="yes">
+		<meta name="apple-mobile-web-app-capable" content="yes">
+		<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+		<meta name="apple-mobile-web-app-title" content="할아버지 수첩">
+		<meta name="theme-color" content="#000000">
+		<meta name="description" content="손주 하루가 다락방에서 찾은 할아버지의 낡은 모험 수첩. 50년 전 젊은 날의 모험 속으로 들어가 기억 조각을 모으는 작은 픽셀 RPG. 설치 없이 브라우저에서, 휴대폰으로도.">
+		<meta property="og:type" content="website">
+		<meta property="og:title" content="할아버지의 모험 수첩">
+		<meta property="og:description" content="다락방에서 찾은 할아버지의 낡은 수첩 속, 50년 전 모험으로. 설치 없이 바로, 휴대폰으로도 하는 작은 픽셀 RPG.">
+		<!-- og:url·og:image(링크 미리보기 그림)는 공개할 때 tools/web/publish_pages.py가 절대 주소로 넣는다 -->
+		<title>할아버지의 모험 수첩</title>
+		<!--
+			할아버지의 모험 수첩 — 웹 페이지 (2026-12-04, "모바일에서 플레이 가능하게").
+			Godot 기본 페이지에 두 가지를 더했다.
+			1) 캔버스 크기를 이 페이지가 정한다 (내보내기 설정 canvas_resize_policy=0).
+			   가로 화면은 창 전체, 세로 화면은 위쪽에 게임을 폭 가득 두고 아래를 패드 자리로 쓴다.
+			   휴대폰에서는 게임이 정수 배율 대신 소수 배율로 화면을 꽉 채운다 (Settings.stretch_for).
+			2) 터치 화면 패드(반투명, 가로에선 게임 위에 겹침): 방향 패드·Z(확인)·X(취소)·C(메뉴)·달리기.
+			   누르면 캔버스에 진짜 키 이벤트를 보낸다. 처음 손가락을 떼면 전체 화면으로 (지원하는 브라우저만).
+			   게임은 키보드와 똑같이 받으므로(InputConfig의 Z/X/C/Shift/방향키), 화면마다 따로 손볼 것이 없다.
+			   안내문의 "Z 결정 X 닫기"가 패드 글자와 그대로 맞는다.
+			   "터치는 가볍게": 가는 테두리, 거의 비치는 바탕, 보이는 모양은 누르는 자리보다 작게(누르는 자리는 그대로 넉넉히),
+			   4초 동안 안 만지면 더 흐려지고(body.pad-idle) 만지면 바로 또렷해진다. 진동도 아주 짧게.
+			주소 끝에 ?pad=1 이면 패드를 늘 보이고, ?pad=0 이면 숨긴다. 보통은 손가락 화면에서만 저절로 보인다.
+			3) Godot 4 웹은 보안 연결(https·localhost)에서만 돈다. 휴대폰이 http://IP 로 들어오면 영어 오류 대신
+			   https://IP:8443 (tools/web/serve_phone.py) 으로 안내한다.
+		-->
+		<style>
+:root {
+	--sat: env(safe-area-inset-top, 0px);
+	--sab: env(safe-area-inset-bottom, 0px);
+	--sal: env(safe-area-inset-left, 0px);
+	--sar: env(safe-area-inset-right, 0px);
+	/* 반투명 패드 (2026-12-04, "터치는 투명으로" → "터치는 가볍게"): 가는 테두리, 거의 비치는 바탕.
+	   보이는 모양은 누르는 자리보다 작게 그려(::before, .cross) 손가락이 대충 닿아도 눌린다 */
+	--glass: rgba(255, 255, 255, 0.04);
+	--glass-edge: rgba(255, 255, 255, 0.36);
+	--glass-on: rgba(255, 216, 119, 0.32);
+	--glass-edge-on: rgba(255, 236, 180, 0.9);
+	--glass-ink: rgba(255, 255, 255, 0.66);
+}
+
+html, body, #canvas {
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+html, body {
+	height: 100%;
+	overscroll-behavior: none;
+}
+
+body {
+	color: white;
+	background-color: black;
+	overflow: hidden;
+	touch-action: none;
+	position: fixed;
+	inset: 0;
+	-webkit-user-select: none;
+	user-select: none;
+	-webkit-touch-callout: none;
+	-webkit-tap-highlight-color: transparent;
+}
+
+#canvas {
+	display: block;
+	position: absolute;
+	left: 0;
+	top: 0;
+	touch-action: none;
+}
+
+#canvas:focus {
+	outline: none;
+}
+
+/* ---------------- 화면 패드 ---------------- */
+#pad {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	display: none;
+	z-index: 2;
+	color: var(--glass-ink);
+	text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
+	font-family: system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+}
+
+body.pad-on #pad {
+	display: block;
+}
+
+.pad-el {
+	position: absolute;
+	pointer-events: auto;
+	touch-action: none;
+	box-sizing: border-box;
+}
+
+body.pad-hidden .pad-el:not(#pad-toggle),
+body.pad-hidden #pad-hint {
+	display: none;
+}
+
+.btn {
+	border-radius: 50%;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	line-height: 1;
+}
+
+/* 보이는 동그라미는 누르는 자리 안쪽에 작게 */
+.btn::before {
+	content: '';
+	position: absolute;
+	inset: 13%;
+	border-radius: inherit;
+	background: var(--glass);
+	border: 1.5px solid var(--glass-edge);
+	transition: background 0.08s, border-color 0.08s, transform 0.08s;
+}
+
+.btn > * {
+	position: relative;
+}
+
+.btn b {
+	font-size: calc(var(--s, 56px) * 0.32);
+	font-weight: 700;
+}
+
+.btn small {
+	font-size: max(9px, calc(var(--s, 56px) * 0.15));
+	margin-top: 0.2em;
+	opacity: 0.85;
+}
+
+.btn.pill {
+	border-radius: 999px;
+	flex-direction: row;
+	gap: 0.35em;
+}
+
+.btn.pill::before {
+	inset: 10% 6%;
+}
+
+.btn.pill b {
+	font-size: calc(var(--s, 28px) * 0.42);
+}
+
+.btn.pill small {
+	font-size: calc(var(--s, 28px) * 0.36);
+	margin-top: 0;
+}
+
+.btn.on::before {
+	background: var(--glass-on);
+	border-color: var(--glass-edge-on);
+	transform: scale(0.94);
+}
+
+/* 십자 패드: 누르는 자리(#dpad)보다 작게 그린 십자(.cross). 네 팔과 가운데가 겹치지 않게 3×3 칸으로 */
+#dpad .cross {
+	position: absolute;
+	inset: 10%;
+}
+
+#dpad .arm,
+#dpad .hub {
+	position: absolute;
+	box-sizing: border-box;
+	width: 33.4%;
+	height: 33.4%;
+}
+
+#dpad .arm {
+	background: var(--glass);
+	border: 1.5px solid var(--glass-edge);
+	border-radius: 24%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	font-size: calc(var(--s, 120px) * 0.1);
+	transition: background 0.08s, border-color 0.08s;
+}
+
+#dpad .arm.on {
+	background: var(--glass-on);
+	border-color: var(--glass-edge-on);
+}
+
+#dpad .up { left: 33.3%; top: 0; }
+#dpad .down { left: 33.3%; bottom: 0; }
+#dpad .left { left: 0; top: 33.3%; }
+#dpad .right { right: 0; top: 33.3%; }
+#dpad .hub { left: 33.3%; top: 33.3%; background: rgba(255, 255, 255, 0.02); border-radius: 18%; }
+
+.tool {
+	width: 36px;
+	height: 36px;
+	border-radius: 10px;
+	background: rgba(255, 255, 255, 0.08);
+	color: rgba(242, 230, 204, 0.75);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 17px;
+}
+
+/* 한동안 패드를 안 만지면 더 흐려진다(대사·그림을 가리지 않게). 손가락이 닿으면 바로 다시 또렷하게 */
+#pad .pad-el:not(.tool) {
+	transition: opacity 0.15s ease;
+}
+
+body.pad-idle #pad .pad-el:not(.tool) {
+	opacity: 0.4;
+	transition: opacity 0.9s ease;
+}
+
+#pad-hint {
+	position: absolute;
+	left: 0;
+	right: 0;
+	text-align: center;
+	color: rgba(242, 230, 204, 0.55);
+	font-size: 12px;
+	pointer-events: none;
+}
+
+/* ---------------- 불러오는 화면 (Godot 기본) ---------------- */
+#status, #status-splash, #status-progress {
+	position: absolute;
+	left: 0;
+	right: 0;
+}
+
+#status, #status-splash {
+	top: 0;
+	bottom: 0;
+}
+
+#status {
+	background-color: #242424;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	align-items: center;
+	visibility: hidden;
+	z-index: 10;
+}
+
+#status-splash {
+	max-height: 100%;
+	max-width: 100%;
+	margin: auto;
+}
+
+#status-splash.show-image--false {
+	display: none;
+}
+
+#status-splash.fullsize--true {
+	height: 100%;
+	width: 100%;
+	object-fit: contain;
+}
+
+#status-splash.use-filter--false {
+	image-rendering: pixelated;
+}
+
+#status-progress, #status-notice {
+	display: none;
+}
+
+#status-progress {
+	bottom: 10%;
+	width: 50%;
+	margin: 0 auto;
+}
+
+#status-notice {
+	background-color: #5b3943;
+	border-radius: 0.5rem;
+	border: 1px solid #9b3943;
+	color: #e0e0e0;
+	font-family: 'Noto Sans', 'Droid Sans', Arial, sans-serif;
+	line-height: 1.3;
+	margin: 0 2rem;
+	overflow: hidden;
+	padding: 1rem;
+	text-align: center;
+	z-index: 1;
+}
+		</style>
+		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
+<link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
+
+			<meta property="og:url" content="https://yooseanjay.github.io/grandpas-journal/">
+		<meta property="og:image" content="https://yooseanjay.github.io/grandpas-journal/share.jpg">
+		<meta name="twitter:card" content="summary_large_image">
+	</head>
+	<body>
+		<canvas id="canvas">
+			Your browser does not support the canvas tag.
+		</canvas>
+
+		<noscript>
+			Your browser does not support JavaScript.
+		</noscript>
+
+		<div id="pad" aria-hidden="true">
+			<div id="dpad" class="pad-el">
+				<div class="cross">
+					<div class="hub"></div>
+					<div class="arm up" data-dir="up">▲</div>
+					<div class="arm down" data-dir="down">▼</div>
+					<div class="arm left" data-dir="left">◀</div>
+					<div class="arm right" data-dir="right">▶</div>
+				</div>
+			</div>
+			<div id="btn-z" class="pad-el btn" data-code="KeyZ" data-key="z"><b>Z</b><small>확인</small></div>
+			<div id="btn-x" class="pad-el btn" data-code="KeyX" data-key="x"><b>X</b><small>취소</small></div>
+			<div id="btn-c" class="pad-el btn pill" data-code="KeyC" data-key="c"><b>C</b><small>메뉴</small></div>
+			<div id="btn-run" class="pad-el btn pill" data-code="ShiftLeft" data-key="Shift" data-toggle="1"><b>⇧</b><small>달리기</small></div>
+			<div id="btn-fs" class="pad-el tool" title="전체 화면">⛶</div>
+			<div id="pad-toggle" class="pad-el tool" title="패드 숨기기/보이기">🎮</div>
+			<div id="pad-hint"></div>
+		</div>
+
+		<div id="status">
+			<img id="status-splash" class="show-image--true fullsize--true use-filter--true" src="index.png" alt="">
+			<progress id="status-progress"></progress>
+			<div id="status-notice"></div>
+		</div>
+
+		<script>
+// ================================================================ 화면 배치 + 터치 패드
+(function () {
+	'use strict';
+	const BASE_W = 320;
+	const BASE_H = 180;
+	const canvas = document.getElementById('canvas');
+	const body = document.body;
+	const params = new URLSearchParams(window.location.search);
+	const forced = params.get('pad');  // '1' 늘 보이기, '0' 숨기기
+	let padOn = forced === '1' || (forced !== '0' && window.matchMedia('(pointer: coarse)').matches);
+	let started = false;
+
+	const el = (id) => document.getElementById(id);
+	const dpad = el('dpad');
+	const btnZ = el('btn-z');
+	const btnX = el('btn-x');
+	const btnC = el('btn-c');
+	const btnRun = el('btn-run');
+	const btnFs = el('btn-fs');
+	const padToggle = el('pad-toggle');
+	const hint = el('pad-hint');
+
+	function clamp(v, lo, hi) {
+		return Math.max(lo, Math.min(hi, v));
+	}
+
+	function inset(name) {
+		return parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) || 0;
+	}
+
+	function place(node, x, y, w, h) {
+		node.style.left = Math.round(x) + 'px';
+		node.style.top = Math.round(y) + 'px';
+		node.style.width = Math.round(w) + 'px';
+		node.style.height = Math.round(h) + 'px';
+		node.style.setProperty('--s', Math.round(Math.min(w, h)) + 'px');
+	}
+
+	// ---------------------------------------------------------------- 키 보내기
+	// Godot 웹은 캔버스의 keydown/keyup에서 code·key·repeat를 읽는다. 진짜 키보드와 같은 모양으로 보낸다.
+	const held = new Set();
+	// 아주 짧게 톡 친 입력도 게임이 한 프레임 이상 '눌림'으로 보게 한다.
+	// (걷기는 매 프레임 눌림 상태를 읽으므로, 한 프레임 안에 눌렀다 떼면 놓친다)
+	const MIN_HOLD_MS = 60;
+
+	function sendKey(type, code, key, repeat) {
+		if (type === 'keydown') {
+			held.add(code + '|' + key);
+		} else {
+			held.delete(code + '|' + key);
+		}
+		canvas.dispatchEvent(new KeyboardEvent(type, {
+			code: code,
+			key: key,
+			repeat: !!repeat,
+			shiftKey: code.indexOf('Shift') === 0 && type === 'keydown',
+			bubbles: true,
+			cancelable: true,
+		}));
+	}
+
+	function releaseAll() {
+		held.forEach((k) => {
+			const parts = k.split('|');
+			sendKey('keyup', parts[0], parts[1], false);
+		});
+		setDir(null);
+		document.querySelectorAll('#pad .on').forEach((n) => n.classList.remove('on'));
+		if (touching.size > 0) {  // (이벤트로만 불리므로 아래 touching은 이미 만들어져 있다)
+			touching.clear();
+			restLater(IDLE_MS);
+		}
+	}
+
+	function buzz() {
+		if (navigator.vibrate) {
+			try {
+				navigator.vibrate(5);  // 아주 짧게 톡 (가벼운 손맛)
+			} catch (err) { /* 진동 없는 기기 */ }
+		}
+	}
+
+	// ---------------------------------------------------------------- 쉬면 흐려지기
+	// 패드에 손가락이 하나도 없이 IDLE_MS가 지나면 body.pad-idle → 버튼이 더 흐려져 대사·그림을 덜 가린다.
+	// 패드를 만지는 순간 바로 또렷해진다. 누르고 있는 동안에는 흐려지지 않는다.
+	const IDLE_MS = 4000;
+	const FIRST_IDLE_MS = 8000;  // 처음엔 버튼 자리를 익히도록 조금 더 오래 보인다
+	const padRoot = el('pad');
+	const touching = new Set();
+	let idleTimer = 0;
+
+	function wake() {
+		clearTimeout(idleTimer);
+		body.classList.remove('pad-idle');
+	}
+
+	function restLater(ms) {
+		clearTimeout(idleTimer);
+		idleTimer = setTimeout(() => {
+			if (touching.size === 0) {
+				body.classList.add('pad-idle');
+			}
+		}, ms);
+	}
+
+	padRoot.addEventListener('pointerdown', (e) => {
+		touching.add(e.pointerId);
+		wake();
+	}, true);
+	// 손가락이 패드 밖에서 떨어져도 놓치지 않게 창 전체에서 받는다
+	['pointerup', 'pointercancel'].forEach((t) => window.addEventListener(t, (e) => {
+		if (touching.delete(e.pointerId) && touching.size === 0) {
+			restLater(IDLE_MS);
+		}
+	}, true));
+
+	// ---------------------------------------------------------------- 방향 패드
+	// 손가락이 패드 가운데에서 어느 쪽으로 기울었는지로 네 방향 하나를 고른다. 누른 채 미끄러지면 방향이 바뀐다.
+	// 오래 누르면 키보드처럼 반복 입력(repeat)을 보내 메뉴 커서가 계속 움직인다.
+	const DIRS = {
+		up: ['ArrowUp', 'ArrowUp'],
+		down: ['ArrowDown', 'ArrowDown'],
+		left: ['ArrowLeft', 'ArrowLeft'],
+		right: ['ArrowRight', 'ArrowRight'],
+	};
+	let dpadPointer = null;
+	let dpadDir = null;
+	let repeatTimer = 0;
+	let dirStartedAt = 0;
+	let dpadReleaseTimer = 0;
+
+	function setDir(dir) {
+		if (dir === dpadDir) {
+			return;
+		}
+		clearTimeout(repeatTimer);
+		clearTimeout(dpadReleaseTimer);
+		dirStartedAt = performance.now();
+		if (dpadDir) {
+			sendKey('keyup', DIRS[dpadDir][0], DIRS[dpadDir][1], false);
+			dpad.querySelector('.' + dpadDir).classList.remove('on');
+		}
+		dpadDir = dir;
+		if (!dir) {
+			return;
+		}
+		sendKey('keydown', DIRS[dir][0], DIRS[dir][1], false);
+		dpad.querySelector('.' + dir).classList.add('on');
+		buzz();
+		const again = () => {
+			if (dpadDir === dir) {
+				sendKey('keydown', DIRS[dir][0], DIRS[dir][1], true);
+				repeatTimer = setTimeout(again, 90);
+			}
+		};
+		repeatTimer = setTimeout(again, 380);
+	}
+
+	function dirFrom(e) {
+		const r = dpad.getBoundingClientRect();
+		const x = e.clientX - (r.left + r.width / 2);
+		const y = e.clientY - (r.top + r.height / 2);
+		const dead = r.width * 0.1;
+		if (Math.abs(x) < dead && Math.abs(y) < dead) {
+			return dpadDir;
+		}
+		if (Math.abs(x) > Math.abs(y)) {
+			return x > 0 ? 'right' : 'left';
+		}
+		return y > 0 ? 'down' : 'up';
+	}
+
+	dpad.addEventListener('pointerdown', (e) => {
+		e.preventDefault();
+		if (dpadPointer !== null) {
+			return;
+		}
+		if (dpadDir) {  // 앞 톡의 늦춘 떼기가 남아 있으면 먼저 뗀다 (같은 쪽 두 번 톡 = 두 걸음)
+			setDir(null);
+		}
+		dpadPointer = e.pointerId;
+		try {
+			dpad.setPointerCapture(e.pointerId);
+		} catch (err) { /* 무시 */ }
+		setDir(dirFrom(e));
+	});
+	dpad.addEventListener('pointermove', (e) => {
+		if (e.pointerId === dpadPointer) {
+			e.preventDefault();
+			setDir(dirFrom(e));
+		}
+	});
+	const endDpad = (e) => {
+		if (e.pointerId === dpadPointer) {
+			dpadPointer = null;
+			const wait = MIN_HOLD_MS - (performance.now() - dirStartedAt);
+			if (wait > 0 && dpadDir) {
+				dpadReleaseTimer = setTimeout(() => {
+					if (dpadPointer === null) {
+						setDir(null);
+					}
+				}, wait);
+			} else {
+				setDir(null);
+			}
+		}
+	};
+	['pointerup', 'pointercancel', 'lostpointercapture'].forEach((t) => dpad.addEventListener(t, endDpad));
+
+	// ---------------------------------------------------------------- 버튼
+	document.querySelectorAll('#pad .btn').forEach((b) => {
+		const code = b.dataset.code;
+		const key = b.dataset.key;
+		const toggle = b.dataset.toggle === '1';
+		let pointer = null;
+		let downAt = 0;
+		let releaseTimer = 0;
+		const release = () => {
+			clearTimeout(releaseTimer);
+			releaseTimer = 0;
+			b.classList.remove('on');
+			sendKey('keyup', code, key, false);
+		};
+		b.addEventListener('pointerdown', (e) => {
+			e.preventDefault();
+			if (pointer !== null) {
+				return;
+			}
+			if (releaseTimer) {  // 앞 톡의 늦춘 떼기를 먼저 (빠른 연타도 한 번씩 따로)
+				release();
+			}
+			buzz();
+			if (toggle) {  // 달리기: 한 번 누르면 켜지고 또 누르면 꺼진다 (엄지 하나로 걷기와 함께 쓰려고)
+				const on = !b.classList.contains('on');
+				b.classList.toggle('on', on);
+				sendKey(on ? 'keydown' : 'keyup', code, key, false);
+				return;
+			}
+			pointer = e.pointerId;
+			try {
+				b.setPointerCapture(e.pointerId);
+			} catch (err) { /* 무시 */ }
+			b.classList.add('on');
+			downAt = performance.now();
+			sendKey('keydown', code, key, false);
+		});
+		const up = (e) => {
+			if (e.pointerId === pointer) {
+				pointer = null;
+				const wait = MIN_HOLD_MS - (performance.now() - downAt);
+				if (wait > 0) {
+					releaseTimer = setTimeout(release, wait);
+				} else {
+					release();
+				}
+			}
+		};
+		['pointerup', 'pointercancel', 'lostpointercapture'].forEach((t) => b.addEventListener(t, up));
+	});
+
+	// ---------------------------------------------------------------- 전체 화면
+	// 캔버스만이 아니라 페이지 전체를 전체 화면으로 (패드가 함께 보이게). 게임의 설정 화면도 이 함수를 부른다.
+	window.gjFullscreen = function (on) {
+		const root = document.documentElement;
+		try {
+			if (on && !document.fullscreenElement && root.requestFullscreen) {
+				root.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+			} else if (!on && document.fullscreenElement && document.exitFullscreen) {
+				document.exitFullscreen().catch(() => {});
+			}
+		} catch (err) { /* 전체 화면을 못 쓰는 브라우저 */ }
+	};
+	// 터치로는 누르는 순간(pointerdown)이 아니라 뗄 때만 브라우저가 전체 화면을 허락하므로 click으로 받는다
+	let autoFullscreenDone = forced === '0';
+	btnFs.style.display = document.fullscreenEnabled ? '' : 'none';
+	btnFs.addEventListener('pointerdown', (e) => e.preventDefault());
+	btnFs.addEventListener('click', () => {
+		autoFullscreenDone = true;
+		window.gjFullscreen(!document.fullscreenElement);
+	});
+	padToggle.addEventListener('pointerdown', (e) => e.preventDefault());
+	padToggle.addEventListener('click', () => {
+		releaseAll();
+		body.classList.toggle('pad-hidden');
+	});
+	// 휴대폰에서 처음 손가락을 뗄 때 전체 화면으로: 주소창이 사라져 게임이 그만큼 커진다.
+	// (아이폰 사파리는 페이지 전체 화면을 지원하지 않아 그대로 둔다. 홈 화면에 추가하면 주소창 없이 열린다)
+	window.addEventListener('touchend', () => {
+		if (autoFullscreenDone) {
+			return;
+		}
+		autoFullscreenDone = true;
+		if (document.fullscreenEnabled && !document.fullscreenElement) {
+			window.gjFullscreen(true);
+		}
+	}, { passive: true });
+
+	// ---------------------------------------------------------------- 배치 (2026-12-04 "화면 크게, 터치는 투명으로")
+	// 가로: 캔버스가 화면 전체. 게임은 Godot가 소수 배율로 꽉 채우고(Settings.stretch_for), 반투명 패드가 그 위에 겹친다.
+	// 세로: 위쪽에 게임을 폭 가득(16:9) 두고, 아래 빈 곳에 반투명 패드.
+	function layout() {
+		const dpr = window.devicePixelRatio || 1;
+		const W = window.innerWidth;
+		const H = window.innerHeight;
+		const sat = inset('--sat');
+		const sab = inset('--sab');
+		const sal = inset('--sal');
+		const sar = inset('--sar');
+		const portrait = padOn && H > W;
+		let ch = H;
+		if (portrait) {
+			ch = Math.min(Math.round(H * 0.62), Math.round(W * BASE_H / BASE_W)) + Math.round(sat);
+		}
+		canvas.style.width = W + 'px';
+		canvas.style.height = ch + 'px';
+		const pw = Math.floor(W * dpr);
+		const ph = Math.floor(ch * dpr);
+		if (canvas.width !== pw || canvas.height !== ph) {
+			canvas.width = pw;
+			canvas.height = ph;
+		}
+		body.classList.toggle('pad-on', padOn && started);
+		if (!padOn) {
+			return;
+		}
+		// 메뉴·달리기: 세로에선 넓은 알약, 가로에선 게임을 덜 가리게 작은 동그라미
+		btnC.classList.toggle('pill', portrait);
+		btnRun.classList.toggle('pill', portrait);
+		if (portrait) {
+			const top = ch;
+			const areaH = H - ch - sab;
+			const D = clamp(Math.min(W * 0.46, areaH * 0.5), 112, 210);
+			const pillW = clamp(D * 0.62, 84, 120);
+			const pillH = clamp(D * 0.24, 30, 42);
+			const pillY = top + clamp(areaH * 0.06, 10, 28);
+			place(btnRun, W / 2 - 8 - pillW, pillY, pillW, pillH);
+			place(btnC, W / 2 + 8, pillY, pillW, pillH);
+			const cy = (pillY + pillH + H - sab - 50) / 2;
+			place(dpad, sal + W * 0.05, cy - D / 2, D, D);
+			const zs = D * 0.46;
+			const xs = D * 0.4;
+			const zx = W - sar - W * 0.05 - zs;
+			place(btnZ, zx, cy - zs * 0.1, zs, zs);
+			place(btnX, zx - xs * 1.02, cy - xs * 1.05, xs, xs);
+			place(btnFs, sal + 10, H - sab - 46, 36, 36);
+			place(padToggle, W - sar - 46, H - sab - 46, 36, 36);
+			hint.style.top = (H - sab - 30) + 'px';
+			hint.textContent = '가로로 돌리면 화면이 커져요';
+			return;
+		}
+		hint.textContent = '';
+		const m = 14;  // 화면 가장자리에서 띄우는 거리
+		const D = clamp(H * 0.42, 110, 176);
+		const zs = D * 0.47;
+		const xs = D * 0.4;
+		const rs = clamp(D * 0.32, 44, 56);
+		// 왼쪽 아래: 방향 패드 / 오른쪽 아래: Z, 그 왼쪽 위: X
+		place(dpad, sal + m, H - sab - m - D, D, D);
+		const zx = W - sar - m - zs;
+		const zy = H - sab - m - zs;
+		place(btnZ, zx, zy, zs, zs);
+		place(btnX, zx - xs - 10, zy - xs * 0.55, xs, xs);
+		// 오른쪽 위: 메뉴, 그 아래 달리기 / 왼쪽 위: 전체 화면·패드 숨기기
+		place(btnC, W - sar - m - rs, sat + m, rs, rs);
+		place(btnRun, W - sar - m - rs, sat + m + rs + 10, rs, rs);
+		place(btnFs, sal + 10, sat + 10, 36, 36);
+		place(padToggle, sal + 52, sat + 10, 36, 36);
+	}
+
+	function showPad() {
+		if (!padOn && forced !== '0') {
+			padOn = true;
+			layout();
+		}
+	}
+
+	window.addEventListener('resize', layout);
+	if (window.visualViewport) {
+		window.visualViewport.addEventListener('resize', layout);
+	}
+	if (window.screen && window.screen.orientation) {
+		window.screen.orientation.addEventListener('change', layout);
+	}
+	// 손가락으로 처음 만지면 패드를 꺼낸다 (마우스 PC에서는 숨긴 채)
+	window.addEventListener('touchstart', showPad, { passive: true });
+	window.addEventListener('blur', releaseAll);
+	document.addEventListener('visibilitychange', () => {
+		if (document.hidden) {
+			releaseAll();
+		}
+	});
+	document.addEventListener('contextmenu', (e) => e.preventDefault());
+	document.addEventListener('gesturestart', (e) => e.preventDefault());
+	document.addEventListener('dblclick', (e) => e.preventDefault());
+
+	window.gjPad = {
+		layout: layout,
+		started: function () {
+			started = true;
+			layout();
+			restLater(FIRST_IDLE_MS);
+		},
+		isOn: function () {
+			return padOn && started;
+		},
+		releaseAll: releaseAll,
+	};
+	layout();
+}());
+		</script>
+
+		<script src="index.js"></script>
+		<script>
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":0,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":13786976,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_THREADS_ENABLED = false;
+const engine = new Engine(GODOT_CONFIG);
+
+(function () {
+	const statusOverlay = document.getElementById('status');
+	const statusProgress = document.getElementById('status-progress');
+	const statusNotice = document.getElementById('status-notice');
+
+	let initializing = true;
+	let statusMode = '';
+
+	function setStatusMode(mode) {
+		if (statusMode === mode || !initializing) {
+			return;
+		}
+		if (mode === 'hidden') {
+			statusOverlay.remove();
+			initializing = false;
+			return;
+		}
+		statusOverlay.style.visibility = 'visible';
+		statusProgress.style.display = mode === 'progress' ? 'block' : 'none';
+		statusNotice.style.display = mode === 'notice' ? 'block' : 'none';
+		statusMode = mode;
+	}
+
+	function setStatusNotice(text) {
+		while (statusNotice.lastChild) {
+			statusNotice.removeChild(statusNotice.lastChild);
+		}
+		const lines = text.split('\n');
+		lines.forEach((line) => {
+			statusNotice.appendChild(document.createTextNode(line));
+			statusNotice.appendChild(document.createElement('br'));
+		});
+	}
+
+	function displayFailureNotice(err) {
+		console.error(err);
+		if (err instanceof Error) {
+			setStatusNotice(err.message);
+		} else if (typeof err === 'string') {
+			setStatusNotice(err);
+		} else {
+			setStatusNotice('An unknown error occurred.');
+		}
+		setStatusMode('notice');
+		initializing = false;
+	}
+
+	// Godot 4 웹은 보안 연결(https 또는 localhost)에서만 시작한다. 휴대폰이 이 컴퓨터를 IP(http)로 부르면
+	// 영어 오류 대신 https 주소로 안내한다. tools/web/serve_phone.py가 같은 IP의 8443에 https를 연다.
+	function showHttpsHint() {
+		const url = 'https://' + window.location.hostname + ':8443' + window.location.pathname;
+		while (statusNotice.lastChild) {
+			statusNotice.removeChild(statusNotice.lastChild);
+		}
+		const addLines = (lines) => lines.forEach((line) => {
+			statusNotice.appendChild(document.createTextNode(line));
+			statusNotice.appendChild(document.createElement('br'));
+		});
+		addLines(['이 주소(http)로는 게임을 시작할 수 없어요.', '휴대폰·다른 기기에서는 보안 주소로 열어 주세요.', '']);
+		const link = document.createElement('a');
+		link.id = 'https-link';
+		link.href = url;
+		link.textContent = url;
+		link.style.color = '#ffd877';
+		link.style.fontSize = '1.15em';
+		link.style.wordBreak = 'break-all';
+		statusNotice.appendChild(link);
+		statusNotice.appendChild(document.createElement('br'));
+		addLines(['', '처음 한 번 "안전하지 않음" 경고가 나오면', '고급(세부 정보) → 계속(방문)을 누르면 됩니다.',
+			'이 컴퓨터가 직접 만든 인증서라서 나오는 경고예요.']);
+		setStatusMode('notice');
+		initializing = false;
+	}
+
+	const missing = Engine.getMissingFeatures({
+		threads: GODOT_THREADS_ENABLED,
+	});
+
+	if (!window.isSecureContext && window.location.protocol === 'http:') {
+		showHttpsHint();
+	} else if (missing.length !== 0) {
+		if (GODOT_CONFIG['serviceWorker'] && GODOT_CONFIG['ensureCrossOriginIsolationHeaders'] && 'serviceWorker' in navigator) {
+			let serviceWorkerRegistrationPromise;
+			try {
+				serviceWorkerRegistrationPromise = navigator.serviceWorker.getRegistration();
+			} catch (err) {
+				serviceWorkerRegistrationPromise = Promise.reject(new Error('Service worker registration failed.'));
+			}
+			// There's a chance that installing the service worker would fix the issue
+			Promise.race([
+				serviceWorkerRegistrationPromise.then((registration) => {
+					if (registration != null) {
+						return Promise.reject(new Error('Service worker already exists.'));
+					}
+					return registration;
+				}).then(() => engine.installServiceWorker()),
+				// For some reason, `getRegistration()` can stall
+				new Promise((resolve) => {
+					setTimeout(() => resolve(), 2000);
+				}),
+			]).then(() => {
+				// Reload if there was no error.
+				window.location.reload();
+			}).catch((err) => {
+				console.error('Error while registering service worker:', err);
+			});
+		} else {
+			// Display the message as usual
+			const missingMsg = 'Error\nThe following features required to run Godot projects on the Web are missing:\n';
+			displayFailureNotice(missingMsg + missing.join('\n'));
+		}
+	} else {
+		setStatusMode('progress');
+		engine.startGame({
+			'onProgress': function (current, total) {
+				if (current > 0 && total > 0) {
+					statusProgress.value = current;
+					statusProgress.max = total;
+				} else {
+					statusProgress.removeAttribute('value');
+					statusProgress.removeAttribute('max');
+				}
+			},
+		}).then(() => {
+			setStatusMode('hidden');
+			window.gjPad.started();
+		}, displayFailureNotice);
+	}
+}());
+		</script>
+	</body>
+</html>
+
